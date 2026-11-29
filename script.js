@@ -778,7 +778,7 @@ window.exportExcel = async function() {
 
     sheet1.mergeCells('A1:K1');
     const titleCell = sheet1.getCell('A1');
-    titleCell.value = 'LAPORAN STOK BAHAN MBG';
+    titleCell.value = 'LAPORAN STOK BAHAN KIOS';
     titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D3748' } }; 
     titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -869,7 +869,7 @@ window.exportExcel = async function() {
     try {
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        saveAs(blob, `Laporan_Stok_MBG_${new Date().toISOString().split('T')[0]}.xlsx`);
+        saveAs(blob, `Laporan_Stok_Kios_${new Date().toISOString().split('T')[0]}.xlsx`);
         showToast("Laporan Excel berhasil diunduh.", "success");
     } catch (error) { showToast("Gagal men-generate file Excel.", "danger"); }
 };
@@ -878,7 +878,7 @@ window.exportJSON = function() {
     const dataToExport = { daftarStok: daftarStok, riwayatStok: riwayatStok };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataToExport, null, 2));
     const downloadAnchorNode = document.createElement('a'); downloadAnchorNode.setAttribute("href", dataStr);
-    downloadAnchorNode.setAttribute("download", `backup_stok_mbg_${new Date().toISOString().split('T')[0]}.json`);
+    downloadAnchorNode.setAttribute("download", `backup_stok_kios_${new Date().toISOString().split('T')[0]}.json`);
     document.body.appendChild(downloadAnchorNode); downloadAnchorNode.click(); downloadAnchorNode.remove();
 }
 
