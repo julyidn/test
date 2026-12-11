@@ -1,3 +1,5 @@
+// Ikon SVG inline (dipakai template kartu stok)
+window.ICO={box:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>',scan:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>',clock:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',moon:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',sun:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',plus:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',data:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',down:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',up:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg>',search:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3-3"/></svg>',layers:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>',ok:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-5"/></svg>',warn:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>',xc:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>',x:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',pin:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',qr:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></svg>',op:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/></svg>',edit:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',trash:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',minus:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',bag:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/></svg>'};
 // --- 0. FUNGSI UI / UX (TOAST & CUSTOM CONFIRM) ---
 function showToast(message, type = 'primary') {
     const container = document.getElementById('toastContainer');
@@ -92,11 +94,12 @@ window.toggleEditEceran = function() {
 function loadDataFromStorage() {
     const storedData = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('mbg_stok_bahan_v2');
     let data = storedData ? JSON.parse(storedData) : [];
-    data.forEach(item => {
-        if(item.kuantitas !== undefined && !item.batches) {
+    data.forEach((item, index) => {
+        if(item.kuantitas !== undefined && !Array.isArray(item.batches)) {
             item.batches = [{ idBatch: Date.now(), kuantitas: item.kuantitas, expDate: item.expDate }];
             delete item.kuantitas; delete item.expDate;
         }
+        if (!Array.isArray(item.batches)) item.batches = [];
         if(item.stokEceran === undefined) item.stokEceran = 0;
         if(item.satuanBesar === undefined) {
             item.satuanBesar = item.satuan || 'pcs';
@@ -110,11 +113,16 @@ function loadDataFromStorage() {
     return data;
 }
 
-function saveDataToStorage() { localStorage.setItem(STORAGE_KEY, JSON.stringify(daftarStok)); }
+function saveDataToStorage() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(daftarStok));
+    const s = document.getElementById('storageStatus');
+    if (s) s.textContent = 'Tersimpan ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+}
 function loadHistoryFromStorage() { const storedData = localStorage.getItem(HISTORY_KEY) || localStorage.getItem('mbg_riwayat_stok_v2'); return storedData ? JSON.parse(storedData) : []; }
 function saveHistoryToStorage() { localStorage.setItem(HISTORY_KEY, JSON.stringify(riwayatStok)); }
 
 function getTotalInEceran(item) {
+    item.batches = Array.isArray(item.batches) ? item.batches : [];
     let totalBatchQty = item.batches.reduce((sum, b) => sum + b.kuantitas, 0);
     return item.hasEceran ? (totalBatchQty * (item.isiPerKardus || 1)) + (item.stokEceran || 0) : totalBatchQty; 
 }
@@ -210,48 +218,47 @@ function renderStockData() {
             stockBadge = '<span class="badge success">Stok Aman</span>';
         }
 
-        let batchesHtml = item.batches.sort((a,b) => new Date(a.expDate) - new Date(b.expDate)).map(b => `
-            <div class="batch-row">
-                <span>Exp: ${b.expDate}</span>
-                <strong>${b.kuantitas} ${item.satuanBesar}</strong>
-            </div>
-        `).join('');
+        const ic = window.ICO;
+        const batchesHtml = item.batches.sort((a, b) => new Date(a.expDate) - new Date(b.expDate)).map(b => {
+            const d = Math.ceil((new Date(b.expDate).getTime() - today.getTime()) / 86400000);
+            const cls = d < 0 ? 'exp-late' : d <= 7 ? 'exp-soon' : 'exp-ok';
+            const rel = d < 0 ? `lewat ${-d} hr` : d === 0 ? 'hari ini' : `${d} hr lagi`;
+            return `<div class="batch-row ${cls}"><span class="batch-exp"><i></i>${b.expDate} <em>${rel}</em></span><strong>${b.kuantitas} ${item.satuanBesar}</strong></div>`;
+        }).join('');
+        const rasio = item.hasEceran ? `<span>1 ${item.satuanBesar} = ${item.isiPerKardus} ${item.satuanKecil}</span>` : '';
+        const eceranHtml = item.hasEceran ? `<div class="qty-sub">${ic.bag} ${item.stokEceran || 0} <small>${item.satuanKecil}</small></div>` : '';
+        const btnBuka = item.hasEceran ? `<button class="btn-action text-warning wide" onclick="openMoveEceranModal(${item.id})">${ic.box} Buka Kardus</button>` : '';
 
-        const rasioText = item.hasEceran ? `| Rasio: 1 ${item.satuanBesar} = ${item.isiPerKardus} ${item.satuanKecil}` : '';
-        const eceranStockHtml = item.hasEceran ? `<div style="font-size: 0.95rem; font-weight: 700; color: var(--warning-color); margin-top: 0.2rem;">🛍️ ${item.stokEceran || 0} <small>${item.satuanKecil}</small></div>` : '';
-        const btnBukaKardus = item.hasEceran ? `<button class="btn-action text-warning" onclick="openMoveEceranModal(${item.id})">Buka Kardus</button>` : '';
-
-        const card = document.createElement('div'); card.className = 'stock-card';
+        const card = document.createElement('div'); card.className = 'stock-card'; card.dataset.itemId = item.id;
         card.innerHTML = `
             <div class="stock-info">
                 <span class="stock-name">${item.namaBahan}</span>
-                <span class="stock-kategori">${item.kategori || 'Tanpa Kategori'} | Gudang: ${item.lokasiGudang.toUpperCase()} ${rasioText}</span>
-                <div class="badges-container">
-                    ${stockBadge}
-                    ${expBadge}
+                <div class="stock-meta">
+                    <span class="stock-kategori">${item.kategori || 'Tanpa Kategori'}</span>
+                    <span>${ic.pin} Gudang ${item.lokasiGudang}</span>
+                    ${rasio}
                 </div>
+                <div class="badges-container">${stockBadge}${expBadge}</div>
                 <div class="batch-list-container">
-                    <div class="batch-list-title">Rincian Stok Utama:</div>
-                    ${batchesHtml || '<div style="font-size: 0.8rem; color: var(--text-muted);">Tidak ada stok tersedia.</div>'}
+                    <div class="batch-list-title"><span>Batch (urut FEFO)</span><span>Qty</span></div>
+                    ${batchesHtml || '<div class="batch-row"><span class="muted">Tidak ada stok tersedia.</span></div>'}
                 </div>
             </div>
-            
             <div class="stock-controls-wrapper">
                 <div class="stock-qty-adjust">
-                    <button class="btn-qty" onclick="openIssueModal(${item.id})" title="Keluarkan Stok">-</button>
-                    <div style="text-align:center; padding: 0 10px;">
-                        <div style="font-size: 1.15rem; font-weight: 700; color: var(--primary-color);">📦 ${totalBatchQty} <small>${item.satuanBesar}</small></div>
-                        ${eceranStockHtml}
+                    <button class="btn-qty" onclick="openIssueModal(${item.id})" title="Keluarkan Stok" aria-label="Keluarkan stok">${ic.minus}</button>
+                    <div class="qty-display">
+                        <div class="qty-main"><strong>${totalBatchQty}</strong> <small>${item.satuanBesar}</small></div>
+                        ${eceranHtml}
                     </div>
-                    <button class="btn-qty" onclick="openAddBatchModal(${item.id})" title="Tambah Stok Masuk">+</button>
+                    <button class="btn-qty" onclick="openAddBatchModal(${item.id})" title="Tambah Stok Masuk" aria-label="Tambah stok">${ic.plus}</button>
                 </div>
-
                 <div class="action-buttons">
-                    ${btnBukaKardus}
-                    <button class="btn-action text-primary" onclick="showQRCode(${item.id}, '${item.namaBahan}')">Cetak QR Bahan</button>
-                    <button class="btn-action text-primary" onclick="openOpnameModal(${item.id})">Opname</button>
-                    <button class="btn-action text-primary" onclick="openEditModal(${item.id})">Edit Info</button>
-                    <button class="btn-action text-danger" onclick="deleteStock(${item.id})">Hapus</button>
+                    ${btnBuka}
+                    <button class="btn-action" onclick="showQRCode(${item.id}, '${item.namaBahan}')">${ic.qr} Cetak QR</button>
+                    <button class="btn-action" onclick="openOpnameModal(${item.id})">${ic.op} Opname</button>
+                    <button class="btn-action" onclick="openEditModal(${item.id})">${ic.edit} Edit</button>
+                    <button class="btn-action text-danger" onclick="deleteStock(${item.id})">${ic.trash} Hapus</button>
                 </div>
             </div>
         `;
@@ -560,7 +567,7 @@ formInputStok.addEventListener('submit', function (event) {
         });
         showToast('Data bahan baru berhasil ditambahkan!', 'success');
     }
-    saveDataToStorage(); renderStockData(); formInputStok.reset(); toggleEceran();
+    saveDataToStorage(); renderStockData(); formInputStok.reset(); toggleEceran(); closeAddItemModal();
 });
 
 // DIPERBARUI: Edit & Hapus (Termasuk Batch & Eceran Dinamis)
@@ -595,7 +602,7 @@ function renderEditBatches(item) {
     if (item.batches && item.batches.length > 0) {
         item.batches.sort((a, b) => new Date(a.expDate) - new Date(b.expDate)).forEach(b => {
             container.innerHTML += `
-                <div class="batch-edit-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; padding: 1rem; background: var(--bg-color); border-radius: var(--border-radius-sm); box-shadow: inset 3px 3px 6px var(--shadow-dark), inset -3px -3px 6px var(--shadow-light);">
+                <div class="batch-edit-row">
                     <input type="hidden" class="edit-batch-id" value="${b.idBatch}">
                     <div class="form-group">
                         <label style="font-size: 0.8rem; font-weight: bold; margin-bottom: 5px;">Qty (${item.satuanBesar})</label>
@@ -778,7 +785,7 @@ window.exportExcel = async function() {
 
     sheet1.mergeCells('A1:K1');
     const titleCell = sheet1.getCell('A1');
-    titleCell.value = 'LAPORAN STOK BAHAN KIOS';
+    titleCell.value = 'LAPORAN STOK BAHAN MBG';
     titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D3748' } }; 
     titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -869,7 +876,7 @@ window.exportExcel = async function() {
     try {
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        saveAs(blob, `Laporan_Stok_Kios_${new Date().toISOString().split('T')[0]}.xlsx`);
+        saveAs(blob, `Laporan_Stok_MBG_${new Date().toISOString().split('T')[0]}.xlsx`);
         showToast("Laporan Excel berhasil diunduh.", "success");
     } catch (error) { showToast("Gagal men-generate file Excel.", "danger"); }
 };
@@ -878,7 +885,7 @@ window.exportJSON = function() {
     const dataToExport = { daftarStok: daftarStok, riwayatStok: riwayatStok };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataToExport, null, 2));
     const downloadAnchorNode = document.createElement('a'); downloadAnchorNode.setAttribute("href", dataStr);
-    downloadAnchorNode.setAttribute("download", `backup_stok_kios_${new Date().toISOString().split('T')[0]}.json`);
+    downloadAnchorNode.setAttribute("download", `backup_stok_mbg_${new Date().toISOString().split('T')[0]}.json`);
     document.body.appendChild(downloadAnchorNode); downloadAnchorNode.click(); downloadAnchorNode.remove();
 }
 
@@ -972,7 +979,7 @@ function onScanSuccess(decodedText, decodedResult) {
                 let shadowStyle = isFefo ? 'inset 3px 3px 6px var(--shadow-dark), inset -3px -3px 6px var(--shadow-light)' : 'none';
                 let badgeFefo = isFefo ? `<span class="badge success" style="margin-bottom:0.5rem; display:inline-block;">Recomended (FEFO)</span><br>` : '';
 
-                batchesHtml += `<div style="padding: 1rem; border: ${borderStyle}; border-radius: var(--border-radius-md); background: ${bgStyle}; box-shadow: ${shadowStyle}; text-align: left;">
+                batchesHtml += `<div class="scan-batch ${isFefo ? 'fefo' : ''}">
                         ${badgeFefo}
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
                             <div><strong style="display:block; color:var(--text-color); font-size: 0.95rem;">Exp: ${b.expDate}</strong><span style="font-size:0.85rem; color:var(--text-muted);">Sisa: ${b.kuantitas} ${item.satuanBesar}</span></div>
@@ -1007,14 +1014,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const darkModeToggle = document.getElementById('darkModeToggle');
     if (darkModeToggle) {
         const currentTheme = localStorage.getItem('mbg_theme');
-        if (currentTheme === 'dark') { document.body.classList.add('dark-mode'); darkModeToggle.innerText = '☀️ Mode Terang'; }
+        if (currentTheme === 'dark') { document.body.classList.add('dark-mode'); darkModeToggle.title = 'Mode terang'; }
 
         darkModeToggle.addEventListener('click', function() {
             document.body.classList.toggle('dark-mode');
             let theme = 'light';
-            if (document.body.classList.contains('dark-mode')) { theme = 'dark'; darkModeToggle.innerText = '☀️ Mode Terang'; } 
-            else { darkModeToggle.innerText = '🌙 Mode Gelap'; }
+            if (document.body.classList.contains('dark-mode')) { theme = 'dark'; darkModeToggle.title = 'Mode terang'; } 
+            else { darkModeToggle.title = 'Mode gelap'; }
             localStorage.setItem('mbg_theme', theme);
         });
     }
+});
+
+// --- 12. SaaS UI: modal tambah bahan, dropdown menu, tutup modal via backdrop/Esc ---
+const addItemModal = document.getElementById('addItemModal');
+window.openAddItemModal = function() { addItemModal.classList.add('show'); toggleEceran(); setTimeout(() => document.getElementById('namaBahan').focus(), 60); };
+window.closeAddItemModal = function() { addItemModal.classList.remove('show'); };
+
+document.querySelectorAll('.dropdown').forEach(dd => {
+    dd.querySelector('[data-dropdown]').addEventListener('click', e => { e.stopPropagation(); dd.classList.toggle('open'); });
+    dd.querySelector('.dropdown-menu').addEventListener('click', () => dd.classList.remove('open'));
+});
+document.addEventListener('click', () => document.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open')));
+
+const overlayClosers = { addItemModal: 'closeAddItemModal', editModal: 'closeEditModal', addBatchModal: 'closeAddBatchModal', moveEceranModal: 'closeMoveEceranModal', issueModal: 'closeIssueModal', historyModal: 'closeHistoryModal', opnameModal: 'closeOpnameModal', qrModal: 'closeQRModal', scannerModal: 'closeScannerModal', scanActionModal: 'closeScanActionModal', confirmModal: 'closeConfirmModal' };
+document.querySelectorAll('.modal-overlay').forEach(o => o.addEventListener('mousedown', e => { if (e.target === o) window[overlayClosers[o.id]]?.(); }));
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const open = [...document.querySelectorAll('.modal-overlay.show')].pop();
+    if (open) window[overlayClosers[open.id]]?.();
 });
