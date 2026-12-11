@@ -127,145 +127,197 @@ function getTotalInEceran(item) {
     return item.hasEceran ? (totalBatchQty * (item.isiPerKardus || 1)) + (item.stokEceran || 0) : totalBatchQty; 
 }
 
-// 3. Kalkulasi Dashboard 
-function updateDashboard() {
-    const today = new Date(); today.setHours(0,0,0,0);
-    let countAman = 0; let countMenipis = 0; let countKosong = 0; let countKadaluwarsa = 0;
+// 3. Metadata stok (dihitung SEKALI per perubahan data, bukan per kartu / per ketikan)
+const PAGE_SIZE = 30;                 // jumlah kartu per "halaman"
+const DAY_MS = 86400000;
+let visibleLimit = PAGE_SIZE;
+let filteredCache = [];
+let metaMap = null;                   // WeakMap<item, meta>
+let metaList = [];
+window.stockSortMode = 'fefo';
+const idCollator = new Intl.Collator('id');
 
-    daftarStok.forEach(item => {
-        let totalEqv = getTotalInEceran(item);
-        
-        if (totalEqv <= 0) {
-            countKosong++;
-        } else if (totalEqv <= (item.minStock || 0)) {
-            countMenipis++;
-        } else {
-            countAman++;
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cmpExp = (a, b) => (a.expDate || '') < (b.expDate || '') ? -1 : (a.expDate || '') > (b.expDate || '') ? 1 : 0;
+
+function buildMeta() {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const todayMs = t.getTime();
+    metaMap = new WeakMap();
+    metaList = [];
+    for (const item of daftarStok) {
+        const total = getTotalInEceran(item);          // juga memastikan item.batches berupa array
+        let batchQty = 0, minDays = Infinity, fefoDays = Infinity;
+        for (const b of item.batches) {
+            batchQty += b.kuantitas;
+            const d = Math.ceil((new Date(b.expDate).getTime() - todayMs) / DAY_MS);
+            if (d < minDays) minDays = d;
+            if (b.kuantitas > 0 && b.expDate && d < fefoDays) fefoDays = d;
         }
-
-        let isHampirExp = item.batches.some(b => {
-            const exp = new Date(b.expDate);
-            const daysDiff = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
-            return daysDiff <= 7;
-        });
-        if (isHampirExp) countKadaluwarsa++;
-    });
-    
-    statTotal.innerText = daftarStok.length; 
-    statAman.innerText = countAman;
-    statMin.innerText = countMenipis;
-    statKosong.innerText = countKosong;
-    statExp.innerText = countKadaluwarsa;
+        const min = item.minStock || 0;
+        const m = {
+            todayMs, total, batchQty, minDays, fefoDays,
+            status: total <= 0 ? 'kosong' : total <= min ? 'min' : 'aman',
+            hampirExp: minDays <= 7,
+            nameLower: String(item.namaBahan || '').toLowerCase()
+        };
+        metaMap.set(item, m);
+        metaList.push(m);
+    }
 }
 
-// 4. Render & Filter Tampilan
-function renderStockData() {
-    stockContainer.innerHTML = ''; updateDashboard(); 
-
-    const query = searchInput.value.toLowerCase();
-    const today = new Date(); today.setHours(0,0,0,0);
-
-    const filteredData = daftarStok.filter(item => {
-        const matchGudang = currentFilter === 'semua' || item.lokasiGudang === currentFilter;
-        const matchSearch = item.namaBahan.toLowerCase().includes(query);
-        let totalEqv = getTotalInEceran(item);
-        
-        let isHampirExp = item.batches.some(b => {
-            const exp = new Date(b.expDate);
-            const daysDiff = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
-            return daysDiff <= 7;
-        });
-
-        let matchAlert = true;
-        if (currentAlertFilter === 'aman') matchAlert = (totalEqv > (item.minStock || 0));
-        else if (currentAlertFilter === 'min') matchAlert = (totalEqv > 0 && totalEqv <= (item.minStock || 0));
-        else if (currentAlertFilter === 'kosong') matchAlert = (totalEqv <= 0);
-        else if (currentAlertFilter === 'exp') matchAlert = isHampirExp;
-
-        return matchGudang && matchSearch && matchAlert;
-    });
-
-    if (filteredData.length === 0) {
-        stockContainer.innerHTML = `<p>Tidak ada data ditemukan.</p>`; return;
+// 3b. Kalkulasi Dashboard (memakai metadata yang sudah ada)
+function updateDashboard() {
+    let aman = 0, menipis = 0, kosong = 0, exp = 0;
+    for (const m of metaList) {
+        if (m.status === 'kosong') kosong++; else if (m.status === 'min') menipis++; else aman++;
+        if (m.hampirExp) exp++;
     }
+    statTotal.textContent = daftarStok.length;
+    statAman.textContent = aman;
+    statMin.textContent = menipis;
+    statKosong.textContent = kosong;
+    statExp.textContent = exp;
+}
 
-    const stockListElement = document.createElement('div');
-    stockListElement.className = 'stock-list';
+// 4. Filter, urut, dan render (maks. PAGE_SIZE kartu per tahap)
+function getFilteredSorted() {
+    const q = searchInput.value.trim().toLowerCase();
+    const out = [];
+    for (const item of daftarStok) {
+        if (currentFilter !== 'semua' && item.lokasiGudang !== currentFilter) continue;
+        const m = metaMap.get(item);
+        if (q && !m.nameLower.includes(q)) continue;
+        if (currentAlertFilter === 'aman' && m.status !== 'aman') continue;
+        if (currentAlertFilter === 'min' && m.status !== 'min') continue;
+        if (currentAlertFilter === 'kosong' && m.status !== 'kosong') continue;
+        if (currentAlertFilter === 'exp' && !m.hampirExp) continue;
+        out.push(item);
+    }
+    const g = i => metaMap.get(i);
+    switch (window.stockSortMode) {
+        case 'low':  out.sort((a, b) => g(a).total - g(b).total); break;
+        case 'high': out.sort((a, b) => g(b).total - g(a).total); break;
+        case 'az':   out.sort((a, b) => idCollator.compare(a.namaBahan, b.namaBahan)); break;
+        default:     out.sort((a, b) => { const x = g(a).fefoDays, y = g(b).fefoDays; return x === y ? 0 : x < y ? -1 : 1; });
+    }
+    return out;
+}
 
-    filteredData.forEach(item => {
-        let totalBatchQty = item.batches.reduce((sum, b) => sum + b.kuantitas, 0);
-        let totalEqv = getTotalInEceran(item);
-        
-        let daysDiffNearest = Infinity;
-        item.batches.forEach(b => {
-            const exp = new Date(b.expDate); const daysDiff = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 3600 * 24));
-            if(daysDiff < daysDiffNearest) daysDiffNearest = daysDiff;
-        });
+function cardHtml(item) {
+    const m = metaMap.get(item);
+    const ic = window.ICO;
+    const ex = window.cardExtras ? window.cardExtras(item, m) : null;
+    const daysDiffNearest = m.minDays;
 
-        let expBadge = '';
-        if (daysDiffNearest !== Infinity) {
-            if (daysDiffNearest < 0) expBadge = '<span class="badge danger">Ada yg Kadaluwarsa!</span>';
-            else if (daysDiffNearest <= 7) expBadge = `<span class="badge warning">Exp dlm ${daysDiffNearest} hr</span>`;
-            else expBadge = `<span class="badge primary">Exp Aman</span>`;
-        }
+    let expBadge = '';
+    if (daysDiffNearest !== Infinity) {
+        if (daysDiffNearest < 0) expBadge = '<span class="badge danger">Ada yg Kadaluwarsa!</span>';
+        else if (daysDiffNearest <= 7) expBadge = `<span class="badge warning">Exp dlm ${daysDiffNearest} hr</span>`;
+        else expBadge = '<span class="badge primary">Exp Aman</span>';
+    }
+    const stockBadge = m.status === 'kosong' ? '<span class="badge danger">Stok Kosong</span>'
+        : m.status === 'min' ? '<span class="badge warning">Stok Menipis</span>'
+        : '<span class="badge success">Stok Aman</span>';
 
-        let stockBadge = '';
-        if (totalEqv <= 0) {
-            stockBadge = '<span class="badge danger">Stok Kosong</span>';
-        } else if (totalEqv <= (item.minStock || 0)) {
-            stockBadge = '<span class="badge warning">Stok Menipis</span>';
-        } else {
-            stockBadge = '<span class="badge success">Stok Aman</span>';
-        }
+    const sortedBatches = item.batches.length > 1 ? item.batches.slice().sort(cmpExp) : item.batches;
+    const satBesar = escHtml(item.satuanBesar);
+    const satKecil = escHtml(item.satuanKecil);
+    const batchesHtml = sortedBatches.map(b => {
+        const d = Math.ceil((new Date(b.expDate).getTime() - m.todayMs) / DAY_MS);
+        const cls = d < 0 ? 'exp-late' : d <= 7 ? 'exp-soon' : 'exp-ok';
+        const rel = d < 0 ? `lewat ${-d} hr` : d === 0 ? 'hari ini' : `${d} hr lagi`;
+        return `<div class="batch-row ${cls}"><span class="batch-exp"><i></i>${escHtml(b.expDate)} <em>${rel}</em></span><strong>${b.kuantitas} ${satBesar}</strong></div>`;
+    }).join('');
+    const rasio = item.hasEceran ? `<span>1 ${satBesar} = ${item.isiPerKardus} ${satKecil}</span>` : '';
+    const eceranHtml = item.hasEceran ? `<div class="qty-sub">${ic.bag} ${item.stokEceran || 0} <small>${satKecil}</small></div>` : '';
+    const btnBuka = item.hasEceran ? `<button class="btn-action text-warning wide" onclick="openMoveEceranModal(${item.id})">${ic.box} Buka Kardus</button>` : '';
 
-        const ic = window.ICO;
-        const batchesHtml = item.batches.sort((a, b) => new Date(a.expDate) - new Date(b.expDate)).map(b => {
-            const d = Math.ceil((new Date(b.expDate).getTime() - today.getTime()) / 86400000);
-            const cls = d < 0 ? 'exp-late' : d <= 7 ? 'exp-soon' : 'exp-ok';
-            const rel = d < 0 ? `lewat ${-d} hr` : d === 0 ? 'hari ini' : `${d} hr lagi`;
-            return `<div class="batch-row ${cls}"><span class="batch-exp"><i></i>${b.expDate} <em>${rel}</em></span><strong>${b.kuantitas} ${item.satuanBesar}</strong></div>`;
-        }).join('');
-        const rasio = item.hasEceran ? `<span>1 ${item.satuanBesar} = ${item.isiPerKardus} ${item.satuanKecil}</span>` : '';
-        const eceranHtml = item.hasEceran ? `<div class="qty-sub">${ic.bag} ${item.stokEceran || 0} <small>${item.satuanKecil}</small></div>` : '';
-        const btnBuka = item.hasEceran ? `<button class="btn-action text-warning wide" onclick="openMoveEceranModal(${item.id})">${ic.box} Buka Kardus</button>` : '';
-
-        const card = document.createElement('div'); card.className = 'stock-card'; card.dataset.itemId = item.id;
-        card.innerHTML = `
+    return `<div class="stock-card" data-item-id="${item.id}">${ex ? ex.select : ''}
             <div class="stock-info">
-                <span class="stock-name">${item.namaBahan}</span>
+                <span class="stock-name">${escHtml(item.namaBahan)}</span>
                 <div class="stock-meta">
-                    <span class="stock-kategori">${item.kategori || 'Tanpa Kategori'}</span>
-                    <span>${ic.pin} Gudang ${item.lokasiGudang}</span>
+                    <span class="stock-kategori">${escHtml(item.kategori || 'Tanpa Kategori')}</span>
+                    <span>${ic.pin} Gudang ${escHtml(item.lokasiGudang)}</span>
                     ${rasio}
                 </div>
-                <div class="badges-container">${stockBadge}${expBadge}</div>
+                <div class="badges-container">${stockBadge}${expBadge}${ex ? ex.countdown : ''}</div>
                 <div class="batch-list-container">
                     <div class="batch-list-title"><span>Batch (urut FEFO)</span><span>Qty</span></div>
                     ${batchesHtml || '<div class="batch-row"><span class="muted">Tidak ada stok tersedia.</span></div>'}
                 </div>
+                ${ex ? ex.progress : ''}
             </div>
             <div class="stock-controls-wrapper">
                 <div class="stock-qty-adjust">
                     <button class="btn-qty" onclick="openIssueModal(${item.id})" title="Keluarkan Stok" aria-label="Keluarkan stok">${ic.minus}</button>
                     <div class="qty-display">
-                        <div class="qty-main"><strong>${totalBatchQty}</strong> <small>${item.satuanBesar}</small></div>
+                        <div class="qty-main"><strong>${m.batchQty}</strong> <small>${satBesar}</small></div>
                         ${eceranHtml}
                     </div>
                     <button class="btn-qty" onclick="openAddBatchModal(${item.id})" title="Tambah Stok Masuk" aria-label="Tambah stok">${ic.plus}</button>
                 </div>
                 <div class="action-buttons">
                     ${btnBuka}
-                    <button class="btn-action" onclick="showQRCode(${item.id}, '${item.namaBahan}')">${ic.qr} Cetak QR</button>
+                    <button class="btn-action" data-name="${escHtml(item.namaBahan)}" onclick="showQRCode(${item.id}, this.dataset.name)">${ic.qr} Cetak QR</button>
                     <button class="btn-action" onclick="openOpnameModal(${item.id})">${ic.op} Opname</button>
                     <button class="btn-action" onclick="openEditModal(${item.id})">${ic.edit} Edit</button>
                     <button class="btn-action text-danger" onclick="deleteStock(${item.id})">${ic.trash} Hapus</button>
                 </div>
             </div>
-        `;
-        stockListElement.appendChild(card);
-    });
-    stockContainer.appendChild(stockListElement);
+        </div>`;
 }
+
+// Bangun SATU string HTML untuk banyak kartu -> dipasang ke DOM sekali jalan
+function buildCards(items) {
+    let html = '';
+    for (const item of items) html += cardHtml(item);
+    return html;
+}
+
+function loadMoreInner() {
+    const total = filteredCache.length, shown = Math.min(visibleLimit, total), remaining = total - shown;
+    const info = `<span class="load-more-info">Menampilkan ${shown} dari ${total} bahan${remaining > 0 ? ' · gunakan pencarian untuk mempersempit' : ''}</span>`;
+    const btn = remaining > 0 ? `<button type="button" id="loadMoreBtn" class="btn-action">Muat Lebih Banyak (${Math.min(PAGE_SIZE, remaining)} lagi)</button>` : '';
+    return info + btn;
+}
+
+function emitRendered(full) { document.dispatchEvent(new CustomEvent('stock:rendered', { detail: { full } })); }
+
+// Render ulang daftar saja (dipakai oleh pencarian / tab / urutan / kartu dashboard)
+function renderStockList(full = false) {
+    if (!metaMap) buildMeta();
+    filteredCache = getFilteredSorted();
+    if (filteredCache.length === 0) {
+        stockContainer.innerHTML = '<p>Tidak ada data ditemukan.</p>';
+        emitRendered(full); return;
+    }
+    const wrap = filteredCache.length > PAGE_SIZE ? `<div class="load-more-wrap" id="loadMoreWrap">${loadMoreInner()}</div>` : '';
+    stockContainer.innerHTML = `<div class="stock-list">${buildCards(filteredCache.slice(0, visibleLimit))}</div>${wrap}`;
+    emitRendered(full);
+}
+
+// Render penuh: dipanggil setiap kali DATA berubah (tambah / keluar / edit / hapus / import)
+function renderStockData() {
+    buildMeta();
+    updateDashboard();
+    renderStockList(true);
+}
+
+// Ganti filter / pencarian / urutan: kembali ke halaman pertama
+window.applyStockFilters = function () { visibleLimit = PAGE_SIZE; renderStockList(false); };
+
+function showMoreStock() {
+    const list = stockContainer.querySelector('.stock-list');
+    if (!list) return;
+    const from = visibleLimit;
+    visibleLimit += PAGE_SIZE;
+    list.insertAdjacentHTML('beforeend', buildCards(filteredCache.slice(from, visibleLimit)));   // 1x sentuh DOM
+    const wrap = document.getElementById('loadMoreWrap');
+    if (wrap) wrap.innerHTML = loadMoreInner();
+    emitRendered(false);
+}
+stockContainer.addEventListener('click', e => { if (e.target.closest('#loadMoreBtn')) showMoreStock(); });
 
 // 5. FITUR: BUKA KARDUS / PINDAH KE ECERAN
 window.openMoveEceranModal = function(id) {
@@ -598,23 +650,19 @@ window.closeEditModal = function() { editModal.classList.remove('show'); }
 // FUNGSI BARU: Generate input dinamis untuk Batch
 function renderEditBatches(item) {
     const container = document.getElementById('editBatchListContainer');
-    container.innerHTML = '';
     if (item.batches && item.batches.length > 0) {
-        item.batches.sort((a, b) => new Date(a.expDate) - new Date(b.expDate)).forEach(b => {
-            container.innerHTML += `
+        container.innerHTML = item.batches.sort((a, b) => new Date(a.expDate) - new Date(b.expDate)).map(b => `
                 <div class="batch-edit-row">
                     <input type="hidden" class="edit-batch-id" value="${b.idBatch}">
                     <div class="form-group">
-                        <label style="font-size: 0.8rem; font-weight: bold; margin-bottom: 5px;">Qty (${item.satuanBesar})</label>
+                        <label style="font-size: 0.8rem; font-weight: bold; margin-bottom: 5px;">Qty (${escHtml(item.satuanBesar)})</label>
                         <input type="number" step="any" class="edit-batch-qty" value="${b.kuantitas}" min="0" required style="padding: 0.5rem; font-size: 0.9rem;">
                     </div>
                     <div class="form-group">
                         <label style="font-size: 0.8rem; font-weight: bold; margin-bottom: 5px;">Expired Date</label>
-                        <input type="date" class="edit-batch-exp" value="${b.expDate}" required style="padding: 0.5rem; font-size: 0.9rem;">
+                        <input type="date" class="edit-batch-exp" value="${escHtml(b.expDate)}" required style="padding: 0.5rem; font-size: 0.9rem;">
                     </div>
-                </div>
-            `;
-        });
+                </div>`).join('');
     } else {
         container.innerHTML = '<p style="font-size: 0.85rem; color: var(--text-muted); text-align: center;">Tidak ada batch. Stok utama kosong.</p>';
     }
@@ -736,41 +784,54 @@ function catatRiwayat(nama, jenis, jumlah, sisaText, satuan, alasan = '', ketera
     riwayatStok.unshift(log); if(riwayatStok.length > 100) riwayatStok.pop(); saveHistoryToStorage();
 }
 
-window.openHistoryModal = function() {
-    historyContainer.innerHTML = '';
-    if (riwayatStok.length === 0) { historyContainer.innerHTML = '<p style="text-align:center; padding: 1rem;">Belum ada riwayat transaksi.</p>'; } 
-    else {
-        riwayatStok.forEach(log => {
-            let colorClass = ''; let sign = ''; let badgeTrans = '';
-            if(log.jenis === 'Masuk') { colorClass = 'text-green'; sign = '+'; badgeTrans = 'success'; }
-            else if(log.jenis === 'Keluar') { colorClass = 'text-red'; sign = '-'; badgeTrans = 'danger'; }
-            else { colorClass = 'text-warning'; sign = ''; badgeTrans = 'warning'; }
+const HISTORY_PAGE = 30;
+let historyLimit = HISTORY_PAGE;
 
-            let qtyDisplay = (log.jenis === 'Pindah' || log.jenis === 'Sistem') ? log.jumlah : `${sign}${log.jumlah} ${log.satuan}`;
-            let extraInfoHtml = '';
-            if (log.alasan) {
-                let badgeColor = (log.alasan === 'Dimasak' || log.alasan === 'Buka Kardus') ? 'primary' : 'danger';
-                if(log.jenis === 'Sistem') badgeColor = 'warning';
-                extraInfoHtml = `<div style="font-size: 0.8rem; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(163,177,198,0.5);"><span class="badge ${badgeColor}">${log.alasan}</span> ${log.keterangan ? `<span style="color: var(--text-muted); font-style: italic; margin-left: 5px;">- ${log.keterangan}</span>` : ''}</div>`;
-            }
-            
-            historyContainer.innerHTML += `
+function historyItemHtml(log) {
+    let colorClass = '', sign = '', badgeTrans = '';
+    if (log.jenis === 'Masuk') { colorClass = 'text-green'; sign = '+'; badgeTrans = 'success'; }
+    else if (log.jenis === 'Keluar') { colorClass = 'text-red'; sign = '-'; badgeTrans = 'danger'; }
+    else { colorClass = 'text-warning'; sign = ''; badgeTrans = 'warning'; }
+
+    const qtyDisplay = (log.jenis === 'Pindah' || log.jenis === 'Sistem') ? escHtml(log.jumlah) : `${sign}${escHtml(log.jumlah)} ${escHtml(log.satuan)}`;
+    let extraInfoHtml = '';
+    if (log.alasan) {
+        let badgeColor = (log.alasan === 'Dimasak' || log.alasan === 'Buka Kardus') ? 'primary' : 'danger';
+        if (log.jenis === 'Sistem') badgeColor = 'warning';
+        extraInfoHtml = `<div style="font-size: 0.8rem; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(163,177,198,0.5);"><span class="badge ${badgeColor}">${escHtml(log.alasan)}</span> ${log.keterangan ? `<span style="color: var(--text-muted); font-style: italic; margin-left: 5px;">- ${escHtml(log.keterangan)}</span>` : ''}</div>`;
+    }
+    return `
                 <div class="history-item">
-                    <div class="history-header"><strong>${log.namaBahan}</strong><div style="display: flex; align-items: center; gap: 0.5rem;"><span class="badge ${badgeTrans}">${log.jenis}</span><button class="btn-action text-danger" style="padding: 0.2rem 0.5rem; font-size: 0.8rem;" onclick="hapusItemRiwayat(${log.id})" title="Hapus catatan ini">🗑️</button></div></div>
-                    <div class="history-meta"><span>${log.tanggal}</span><strong class="${colorClass}">${qtyDisplay}</strong></div>
-                    <div style="font-size: 0.85rem; margin-top: 5px; color: var(--text-muted);">Sisa Akhir: <strong style="color: var(--text-color);">${log.sisaText || '-'}</strong></div>
+                    <div class="history-header"><strong>${escHtml(log.namaBahan)}</strong><div style="display: flex; align-items: center; gap: 0.5rem;"><span class="badge ${badgeTrans}">${escHtml(log.jenis)}</span><button class="btn-action text-danger" style="padding: 0.2rem 0.5rem; font-size: 0.8rem;" onclick="hapusItemRiwayat(${log.id})" title="Hapus catatan ini">🗑️</button></div></div>
+                    <div class="history-meta"><span>${escHtml(log.tanggal)}</span><strong class="${colorClass}">${qtyDisplay}</strong></div>
+                    <div style="font-size: 0.85rem; margin-top: 5px; color: var(--text-muted);">Sisa Akhir: <strong style="color: var(--text-color);">${escHtml(log.sisaText || '-')}</strong></div>
                     ${extraInfoHtml}
                 </div>`;
-        });
+}
+
+function renderHistory() {
+    if (riwayatStok.length === 0) { historyContainer.innerHTML = '<p style="text-align:center; padding: 1rem;">Belum ada riwayat transaksi.</p>'; return; }
+    const shown = riwayatStok.slice(0, historyLimit);
+    let html = '';
+    for (const log of shown) html += historyItemHtml(log);
+    if (riwayatStok.length > shown.length) {
+        html += `<div class="load-more-wrap"><span class="load-more-info">Menampilkan ${shown.length} dari ${riwayatStok.length} catatan</span><button type="button" id="historyMoreBtn" class="btn-action">Muat Lebih Banyak</button></div>`;
     }
+    historyContainer.innerHTML = html;     // satu kali sentuh DOM
+}
+historyContainer.addEventListener('click', e => { if (e.target.closest('#historyMoreBtn')) { historyLimit += HISTORY_PAGE; renderHistory(); } });
+
+window.openHistoryModal = function() {
+    historyLimit = HISTORY_PAGE;
+    renderHistory();
     historyModal.classList.add('show');
 }
 window.closeHistoryModal = function() { historyModal.classList.remove('show'); }
 
-window.hapusItemRiwayat = function(id) { showConfirm('Apakah Anda yakin ingin menghapus catatan riwayat transaksi ini?', () => { riwayatStok = riwayatStok.filter(log => log.id !== id); saveHistoryToStorage(); openHistoryModal(); showToast('Riwayat berhasil dihapus.', 'success'); }); }
+window.hapusItemRiwayat = function(id) { showConfirm('Apakah Anda yakin ingin menghapus catatan riwayat transaksi ini?', () => { riwayatStok = riwayatStok.filter(log => log.id !== id); saveHistoryToStorage(); renderHistory(); showToast('Riwayat berhasil dihapus.', 'success'); }); }
 window.hapusSemuaRiwayat = function() {
     if(riwayatStok.length === 0) { showToast('Tidak ada riwayat untuk dihapus.', 'warning'); return; }
-    showConfirm('Peringatan: Anda akan menghapus SEMUA riwayat transaksi. Tindakan ini tidak dapat dibatalkan. Lanjutkan?', () => { riwayatStok = []; saveHistoryToStorage(); openHistoryModal(); showToast('Seluruh riwayat berhasil dihapus.', 'success'); });
+    showConfirm('Peringatan: Anda akan menghapus SEMUA riwayat transaksi. Tindakan ini tidak dapat dibatalkan. Lanjutkan?', () => { riwayatStok = []; saveHistoryToStorage(); renderHistory(); showToast('Seluruh riwayat berhasil dihapus.', 'success'); });
 }
 
 // 9. LOGIKA EKSPOR LAPORAN EXCEL & JSON (Status Terupdate)
@@ -997,13 +1058,23 @@ window.closeScanActionModal = function() { scanActionModal.classList.remove('sho
 window.triggerScanAdd = function() { if(tempScanData && tempScanData.idBahan) { const idBahan = tempScanData.idBahan; closeScanActionModal(); openAddBatchModal(idBahan); } }
 window.triggerScanIssueBatch = function(idBahan, idBatch) { closeScanActionModal(); openIssueModal(idBahan, idBatch); }
 
-searchInput.addEventListener('input', renderStockData);
-tabButtons.forEach(button => { button.addEventListener('click', () => { tabButtons.forEach(btn => btn.classList.remove('active')); button.classList.add('active'); currentFilter = button.getAttribute('data-filter'); renderStockData(); }); });
-dashCards.forEach(card => { card.addEventListener('click', () => { dashCards.forEach(c => c.classList.remove('active')); card.classList.add('active'); currentAlertFilter = card.getAttribute('data-alert'); renderStockData(); }); });
+let searchTimer = null;
+searchInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(applyStockFilters, 200); });
+tabButtons.forEach(button => { button.addEventListener('click', () => { tabButtons.forEach(btn => btn.classList.remove('active')); button.classList.add('active'); currentFilter = button.getAttribute('data-filter'); applyStockFilters(); }); });
+dashCards.forEach(card => { card.addEventListener('click', () => { dashCards.forEach(c => c.classList.remove('active')); card.classList.add('active'); currentAlertFilter = card.getAttribute('data-alert'); applyStockFilters(); }); });
 
 // --- 10. SCROLL TO TOP LOGIC ---
 const scrollTopBtn = document.getElementById("scrollTopBtn");
-window.addEventListener("scroll", function() { if (window.scrollY > 300) { scrollTopBtn.classList.add("show"); } else { scrollTopBtn.classList.remove("show"); } });
+let scrollTicking = false, topVisible = false;
+window.addEventListener("scroll", function() {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    requestAnimationFrame(() => {
+        const v = window.scrollY > 300;
+        if (v !== topVisible) { topVisible = v; scrollTopBtn.classList.toggle("show", v); }
+        scrollTicking = false;
+    });
+}, { passive: true });
 window.scrollToTop = function() { window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
 // --- 11. DARK MODE LOGIC ---

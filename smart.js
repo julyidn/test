@@ -12,65 +12,53 @@
   const fmt = n => new Intl.NumberFormat('id-ID',{maximumFractionDigits:2}).format(Number(n)||0);
   const getExpiry = item => { const b=soonest(item); return b ? daysTo(b.expDate) : Infinity; };
 
-  // Enhance original renderer without replacing its inventory logic.
-  const originalRender = window.renderStockData || (typeof renderStockData === 'function' ? renderStockData : null);
-  if (originalRender) {
-    const wrapped = function() {
-      const cards = document.querySelectorAll('#stockContainer .stock-card');
-      // Existing renderer is allowed to rebuild the cards; sorting is applied to DOM below.
-      originalRender();
-      const list = $('stockContainer')?.querySelector('.stock-list');
-      if (list) {
-        const nodes = [...list.children];
-        nodes.sort((a,b) => {
-          const ia = Number(a.dataset.itemId), ib = Number(b.dataset.itemId);
-          const A = stock().find(x=>Number(x.id)===ia), B = stock().find(x=>Number(x.id)===ib);
-          if(!A||!B) return 0;
-          if(sortMode==='low') return qty(A)-qty(B);
-          if(sortMode==='high') return qty(B)-qty(A);
-          if(sortMode==='az') return A.namaBahan.localeCompare(B.namaBahan,'id');
-          return getExpiry(A)-getExpiry(B);
-        }); nodes.forEach(n=>list.appendChild(n));
-      }
-      decorateCards(); updateBulk(); renderInsights();
+  // Tambahan UI kartu dibuat langsung sebagai string HTML oleh renderer utama (script.js),
+  // jadi tidak ada lagi sort DOM, MutationObserver, atau querySelector per kartu.
+  window.cardExtras = function(item, m) {
+    const total = m ? m.total : qty(item), min = Number(item.minStock) || 0;
+    const pct = min > 0 ? Math.min(100, total / min * 100) : 100;
+    const unit = esc(item.hasEceran ? item.satuanKecil : item.satuanBesar);
+    const exp = m ? m.fefoDays : getExpiry(item);
+    return {
+      select: `<label class="select-item"><input type="checkbox" aria-label="Pilih ${esc(item.namaBahan)}" ${selected.has(String(item.id)) ? 'checked' : ''}></label>`,
+      progress: `<div class="stock-progress-wrap"><div class="progress-caption"><span>Level stok vs minimum</span><b>${fmt(total)} / ${fmt(min)} ${unit}</b></div><div class="stock-progress"><i style="width:${pct}%"></i></div></div>`,
+      countdown: Number.isFinite(exp)
+        ? `<div class="expiry-countdown ${exp < 0 ? 'expired' : exp <= 7 ? 'urgent' : ''}">${exp < 0 ? `Lewat ${Math.abs(exp)} hari dari tanggal exp` : exp === 0 ? 'Kadaluwarsa hari ini' : `${exp} hari menuju kadaluwarsa`}</div>`
+        : ''
     };
-    // Expose wrapper for all subsequent actions and refresh existing UI.
-    window.renderStockData = wrapped;
-  }
+  };
 
-  function decorateCards(){
-    document.querySelectorAll('#stockContainer .stock-card').forEach(card=>{
-      const name=card.querySelector('.stock-name')?.textContent?.trim();
-      const item=stock().find(x=>x.namaBahan===name);
-      if(!item) return;
-      card.dataset.itemId=item.id; card.classList.add('enhanced-stock-card');
-      if(!card.querySelector('.select-item')){
-        const selector=document.createElement('label'); selector.className='select-item';
-        selector.innerHTML=`<input type="checkbox" aria-label="Pilih ${esc(item.namaBahan)}" ${selected.has(String(item.id))?'checked':''}>`;
-        selector.querySelector('input').addEventListener('change',e=>{e.target.checked?selected.add(String(item.id)):selected.delete(String(item.id));updateBulk();});
-        card.prepend(selector);
-      }
-      const total=qty(item), min=Number(item.minStock)||0, pct=min>0?Math.min(100,total/min*100):100;
-      if(!card.querySelector('.stock-progress')){
-        const prog=document.createElement('div'); prog.className='stock-progress-wrap';
-        prog.innerHTML=`<div class="progress-caption"><span>Level stok vs minimum</span><b>${fmt(total)} / ${fmt(min)} ${esc(item.hasEceran?item.satuanKecil:item.satuanBesar)}</b></div><div class="stock-progress"><i style="width:${pct}%"></i></div>`;
-        card.querySelector('.stock-info')?.append(prog);
-      }
-      const exp=getExpiry(item);
-      if(!card.querySelector('.expiry-countdown') && Number.isFinite(exp)){
-        const el=document.createElement('div'); el.className=`expiry-countdown ${exp<0?'expired':exp<=7?'urgent':''}`;
-        el.textContent=exp<0?`Lewat ${Math.abs(exp)} hari dari tanggal exp`:`${exp===0?'Kadaluwarsa hari ini':`${exp} hari menuju kadaluwarsa`}`;
-        card.querySelector('.badges-container')?.append(el);
-      }
-      if(!card.dataset.detailBound){card.dataset.detailBound='1';card.addEventListener('click',e=>{if(e.target.closest('button,input,label'))return;openDetail(card.dataset.itemId);});}
+  // Event delegation: satu listener untuk semua kartu (bukan satu per kartu)
+  const host = $('stockContainer');
+  host.addEventListener('change', e => {
+    const ch = e.target.closest('.select-item input'); if (!ch) return;
+    const id = ch.closest('.stock-card')?.dataset.itemId; if (!id) return;
+    ch.checked ? selected.add(id) : selected.delete(id); updateBulk();
+  });
+  host.addEventListener('click', e => {
+    if (e.target.closest('button,input,label,a')) return;
+    const card = e.target.closest('.stock-card'); if (card) openDetail(card.dataset.itemId);
+  });
+
+  document.addEventListener('stock:rendered', e => {
+    if (e.detail && e.detail.full) {
+      const ids = new Set(stock().map(i => String(i.id)));      // buang pilihan untuk bahan yang sudah terhapus
+      selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });
+      if ($('aiPanel')?.classList.contains('open')) renderInsights();
+    }
+    const all = $('selectVisible');
+    if (all) all.checked = false;
+    updateBulk();
+  });
+
+  $('quickSort')?.addEventListener('change', e => { sortMode = e.target.value; window.stockSortMode = sortMode; window.applyStockFilters(); });
+  $('selectVisible')?.addEventListener('change', e => {
+    document.querySelectorAll('#stockContainer .select-item input').forEach(ch => {
+      ch.checked = e.target.checked;
+      const id = ch.closest('.stock-card')?.dataset.itemId;
+      if (id) e.target.checked ? selected.add(id) : selected.delete(id);
     });
-  }
-  const observer = new MutationObserver(()=>{ if($('stockContainer')?.children.length) decorateCards(); });
-  observer.observe($('stockContainer'),{childList:true,subtree:true});
-
-  $('quickSort')?.addEventListener('change',e=>{sortMode=e.target.value; if(typeof renderStockData==='function')renderStockData();});
-  $('selectVisible')?.addEventListener('change',e=>{
-    document.querySelectorAll('#stockContainer .select-item input').forEach(ch=>{ch.checked=e.target.checked;const id=ch.closest('.stock-card')?.dataset.itemId;if(id)e.target.checked?selected.add(id):selected.delete(id);});updateBulk();
+    updateBulk();
   });
   function updateBulk(){ $('selectedCount').textContent=selected.size; $('bulkDelete').disabled=!selected.size; }
   $('bulkDelete')?.addEventListener('click',()=>{
@@ -217,5 +205,4 @@
   $('testAiConnection')?.addEventListener('click',async()=>{const endpoint=$('aiEndpoint').value.trim(),key=$('aiKey').value.trim(),model=$('aiModel').value.trim()||'gpt-4o-mini';if(!endpoint||!key)return showToast('Isi endpoint dan API key terlebih dahulu.','warning');const b=$('testAiConnection');b.disabled=true;b.textContent='Menguji...';try{const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${key}`},body:JSON.stringify({model,messages:[{role:'user',content:'Balas singkat: koneksi berhasil.'}],max_tokens:20})});if(!r.ok)throw new Error(`HTTP ${r.status}`);showToast('Koneksi API berhasil.','success');}catch(e){showToast(`Uji koneksi gagal: ${e.message}`,'danger');}finally{b.disabled=false;b.textContent='Test Connection';}});
   $('aiEndpoint').value=localStorage.getItem('mbg_ai_endpoint')||'';$('aiModel').value=localStorage.getItem('mbg_ai_model')||'gpt-4o-mini';$('aiKey').value=localStorage.getItem('mbg_ai_key')||'';updateEngineStatus();
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDetail();$('aiPanel').classList.remove('open');}});
-  window.addEventListener('load',()=>{setTimeout(()=>{decorateCards();renderInsights();},0);});
 })();
